@@ -143,30 +143,30 @@ function banner(msg) {
 }
 
 let ALL = [];
+let ROWS = [];  // [{s, node}] one persistent row per secret, built once per load()
 
 // Case-insensitive substring match on name OR description. Only names and
 // descriptions are ever searched; values never reach this page's list data.
-function filterSecrets(items, q) {
+function matches(s, q) {
   const needle = (q || '').trim().toLowerCase();
-  if (!needle) return items;
-  return items.filter(s =>
-    String(s.name || '').toLowerCase().indexOf(needle) !== -1 ||
-    String(s.description || '').toLowerCase().indexOf(needle) !== -1);
+  if (!needle) return true;
+  return String(s.name || '').toLowerCase().indexOf(needle) !== -1 ||
+    String(s.description || '').toLowerCase().indexOf(needle) !== -1;
 }
 
+// Search only toggles row visibility. Rows are never rebuilt here: a pending
+// approval poll, a revealed value or a half-edited allowlist lives in the row's
+// own DOM and would be orphaned by a rebuild.
 function render() {
-  const list = document.getElementById('list');
-  list.textContent = '';
-  if (!ALL.length) {
-    list.appendChild(el('div', 'status', 'No secrets stored yet.'));
-    return;
-  }
-  const shown = filterSecrets(ALL, document.getElementById('search').value);
-  if (!shown.length) {
-    list.appendChild(el('div', 'status', 'No secrets match your search.'));
-    return;
-  }
-  shown.forEach(s => list.appendChild(secretRow(s)));
+  const q = document.getElementById('search').value;
+  let shown = 0;
+  ROWS.forEach(r => {
+    const ok = matches(r.s, q);
+    r.node.style.display = ok ? '' : 'none';
+    if (ok) shown++;
+  });
+  const empty = document.getElementById('nomatch');
+  empty.style.display = (ROWS.length && !shown) ? 'block' : 'none';
 }
 
 async function load() {
@@ -175,6 +175,14 @@ async function load() {
     const data = await api('GET', '/secrets');
     banner('');
     ALL = data.secrets || [];
+    list.textContent = '';
+    ROWS = [];
+    if (!ALL.length) {
+      list.appendChild(el('div', 'status', 'No secrets stored yet.'));
+      return;
+    }
+    ALL.forEach(s => { const node = secretRow(s); ROWS.push({s: s, node: node}); list.appendChild(node); });
+    list.appendChild(el('div', 'status', 'No secrets match your search.')).id = 'nomatch';
     render();
   } catch (e) {
     list.textContent = '';

@@ -484,7 +484,7 @@ def test_the_allowlist_editor_is_not_hidden_behind_reveal():
 
 
 def _panel_filter(items, q):
-    """Run the panel's real filterSecrets() in node, so the test exercises the
+    """Run the panel's real matches() in node, so the test exercises the
     shipped JS rather than a Python re-implementation of it."""
     import json
     import re
@@ -498,8 +498,8 @@ def _panel_filter(items, q):
     node = shutil.which("node")
     if not node:
         pytest.skip("node not available")
-    fn = re.search(r"function filterSecrets\(.*?\n}\n", PANEL_HTML, re.S).group(0)
-    script = fn + "console.log(JSON.stringify(filterSecrets(%s, %s)))" % (
+    fn = re.search(r"function matches\(.*?\n}\n", PANEL_HTML, re.S).group(0)
+    script = fn + "console.log(JSON.stringify(%s.filter(s => matches(s, %s))))" % (
         json.dumps(items), json.dumps(q))
     out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
     return [s["name"] for s in json.loads(out.stdout)]
@@ -529,5 +529,8 @@ def test_panel_search_has_input_and_empty_state_and_never_touches_values():
 
     assert 'id="search"' in PANEL_HTML
     assert "No secrets match your search." in PANEL_HTML
-    fn = PANEL_HTML[PANEL_HTML.index("function filterSecrets"):PANEL_HTML.index("function render")]
-    assert "value" not in fn.replace("filterSecrets", "")
+    fn = PANEL_HTML[PANEL_HTML.index("function matches"):PANEL_HTML.index("// Search only")]
+    assert "value" not in fn
+    # Search must hide rows, never rebuild them (pending approvals live in the row).
+    render = PANEL_HTML[PANEL_HTML.index("function render"):PANEL_HTML.index("async function load")]
+    assert "secretRow(" not in render and "textContent = ''" not in render
