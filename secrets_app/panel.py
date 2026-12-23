@@ -97,6 +97,7 @@ asks for approval on Telegram unless its gate is off.</div>
 <div id="banner" class="banner" style="display:none"></div>
 
 <div class="card">
+  <input type="text" id="search" placeholder="Search secrets by name or description" autocomplete="off" style="margin-bottom:8px">
   <div id="list"><div class="status">Loading…</div></div>
 </div>
 
@@ -141,22 +142,55 @@ function banner(msg) {
   b.style.display = msg ? 'block' : 'none';
 }
 
+let ALL = [];
+let ROWS = [];  // [{s, node}] one persistent row per secret, built once per load()
+
+// Case-insensitive substring match on name OR description. Only names and
+// descriptions are ever searched; values never reach this page's list data.
+function matches(s, q) {
+  const needle = (q || '').trim().toLowerCase();
+  if (!needle) return true;
+  return String(s.name || '').toLowerCase().indexOf(needle) !== -1 ||
+    String(s.description || '').toLowerCase().indexOf(needle) !== -1;
+}
+
+// Search only toggles row visibility. Rows are never rebuilt here: a pending
+// approval poll, a revealed value or a half-edited allowlist lives in the row's
+// own DOM and would be orphaned by a rebuild.
+function render() {
+  const q = document.getElementById('search').value;
+  let shown = 0;
+  ROWS.forEach(r => {
+    const ok = matches(r.s, q);
+    r.node.style.display = ok ? '' : 'none';
+    if (ok) shown++;
+  });
+  const empty = document.getElementById('nomatch');
+  empty.style.display = (ROWS.length && !shown) ? 'block' : 'none';
+}
+
 async function load() {
   const list = document.getElementById('list');
   try {
     const data = await api('GET', '/secrets');
     banner('');
+    ALL = data.secrets || [];
     list.textContent = '';
-    if (!data.secrets || !data.secrets.length) {
+    ROWS = [];
+    if (!ALL.length) {
       list.appendChild(el('div', 'status', 'No secrets stored yet.'));
       return;
     }
-    data.secrets.forEach(s => list.appendChild(secretRow(s)));
+    ALL.forEach(s => { const node = secretRow(s); ROWS.push({s: s, node: node}); list.appendChild(node); });
+    list.appendChild(el('div', 'status', 'No secrets match your search.')).id = 'nomatch';
+    render();
   } catch (e) {
     list.textContent = '';
     list.appendChild(el('div', 'status err', String(e.message || e)));
   }
 }
+
+document.getElementById('search').addEventListener('input', render);
 
 function secretRow(s) {
   const wrap = el('div');
