@@ -97,6 +97,7 @@ asks for approval on Telegram unless its gate is off.</div>
 <div id="banner" class="banner" style="display:none"></div>
 
 <div class="card">
+  <input type="text" id="search" placeholder="Search secrets by name or description" autocomplete="off" style="margin-bottom:8px">
   <div id="list"><div class="status">Loading…</div></div>
 </div>
 
@@ -141,22 +142,47 @@ function banner(msg) {
   b.style.display = msg ? 'block' : 'none';
 }
 
+let ALL = [];
+
+// Case-insensitive substring match on name OR description. Only names and
+// descriptions are ever searched; values never reach this page's list data.
+function filterSecrets(items, q) {
+  const needle = (q || '').trim().toLowerCase();
+  if (!needle) return items;
+  return items.filter(s =>
+    String(s.name || '').toLowerCase().indexOf(needle) !== -1 ||
+    String(s.description || '').toLowerCase().indexOf(needle) !== -1);
+}
+
+function render() {
+  const list = document.getElementById('list');
+  list.textContent = '';
+  if (!ALL.length) {
+    list.appendChild(el('div', 'status', 'No secrets stored yet.'));
+    return;
+  }
+  const shown = filterSecrets(ALL, document.getElementById('search').value);
+  if (!shown.length) {
+    list.appendChild(el('div', 'status', 'No secrets match your search.'));
+    return;
+  }
+  shown.forEach(s => list.appendChild(secretRow(s)));
+}
+
 async function load() {
   const list = document.getElementById('list');
   try {
     const data = await api('GET', '/secrets');
     banner('');
-    list.textContent = '';
-    if (!data.secrets || !data.secrets.length) {
-      list.appendChild(el('div', 'status', 'No secrets stored yet.'));
-      return;
-    }
-    data.secrets.forEach(s => list.appendChild(secretRow(s)));
+    ALL = data.secrets || [];
+    render();
   } catch (e) {
     list.textContent = '';
     list.appendChild(el('div', 'status err', String(e.message || e)));
   }
 }
+
+document.getElementById('search').addEventListener('input', render);
 
 function secretRow(s) {
   const wrap = el('div');

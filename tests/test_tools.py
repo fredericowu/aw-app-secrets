@@ -481,3 +481,53 @@ def test_the_allowlist_editor_is_not_hidden_behind_reveal():
 
     assert "el('div', 'allow')" in PANEL_HTML
     assert ".allow { padding" in PANEL_HTML and "display: flex" in PANEL_HTML
+
+
+def _panel_filter(items, q):
+    """Run the panel's real filterSecrets() in node, so the test exercises the
+    shipped JS rather than a Python re-implementation of it."""
+    import json
+    import re
+    import shutil
+    import subprocess
+
+    import pytest
+
+    from secrets_app.panel import PANEL_HTML
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available")
+    fn = re.search(r"function filterSecrets\(.*?\n}\n", PANEL_HTML, re.S).group(0)
+    script = fn + "console.log(JSON.stringify(filterSecrets(%s, %s)))" % (
+        json.dumps(items), json.dumps(q))
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    return [s["name"] for s in json.loads(out.stdout)]
+
+
+_SECRETS = [
+    {"name": "resend_api_key", "description": "Email provider"},
+    {"name": "GitHub_Token", "description": ""},
+    {"name": "db_pass", "description": "Postgres PASSWORD for staging"},
+]
+
+
+def test_panel_search_matches_name_or_description_case_insensitively():
+    assert _panel_filter(_SECRETS, "GITHUB") == ["GitHub_Token"]
+    assert _panel_filter(_SECRETS, "password") == ["db_pass"]
+    assert _panel_filter(_SECRETS, "_") == ["resend_api_key", "GitHub_Token", "db_pass"]
+
+
+def test_panel_search_empty_query_shows_all_and_no_match_is_empty():
+    assert len(_panel_filter(_SECRETS, "")) == 3
+    assert len(_panel_filter(_SECRETS, "   ")) == 3
+    assert _panel_filter(_SECRETS, "zzz") == []
+
+
+def test_panel_search_has_input_and_empty_state_and_never_touches_values():
+    from secrets_app.panel import PANEL_HTML
+
+    assert 'id="search"' in PANEL_HTML
+    assert "No secrets match your search." in PANEL_HTML
+    fn = PANEL_HTML[PANEL_HTML.index("function filterSecrets"):PANEL_HTML.index("function render")]
+    assert "value" not in fn.replace("filterSecrets", "")
